@@ -12,8 +12,8 @@ pub const MAX_LISTS: usize = 40;
 pub struct Item {
     pub id: i64,
     pub text: String,
-    /// Уже выпал в этом круге.
-    pub out: bool,
+    /// Каким по счёту выпал в этом круге, 0 — ещё в игре.
+    pub out: u32,
 }
 
 pub struct List {
@@ -26,7 +26,14 @@ pub struct List {
 
 impl List {
     pub fn left(&self) -> usize {
-        self.items.iter().filter(|item| !item.out).count()
+        self.items.iter().filter(|item| item.out == 0).count()
+    }
+
+    /// Сначала оставшиеся, как в списке, за ними выпавшие в порядке выпадения.
+    pub fn by_round(&self) -> Vec<&Item> {
+        let mut items: Vec<_> = self.items.iter().collect();
+        items.sort_by_key(|item| item.out);
+        items
     }
 }
 
@@ -181,20 +188,18 @@ impl Store {
             }
         };
         // Кто уже выпал, после правки остаётся выпавшим.
-        let mut was_out: Vec<&str> = old
+        let mut was_out: Vec<(&str, u32)> = old
             .iter()
             .flat_map(|list| &list.items)
-            .filter(|item| item.out)
-            .map(|item| item.text.as_str())
+            .filter(|item| item.out > 0)
+            .map(|item| (item.text.as_str(), item.out))
             .collect();
         for text in &draft.items {
-            let out = was_out.iter().position(|old| old == text);
-            if let Some(index) = out {
-                was_out.swap_remove(index);
-            }
+            let found = was_out.iter().position(|(old, _)| old == text);
+            let out = found.map_or(0, |index| was_out.remove(index).1);
             tx.execute(
                 "INSERT INTO items (list_id, text, out) VALUES (?, ?, ?)",
-                params![id, text, out.is_some()],
+                params![id, text, out],
             )?;
         }
         tx.commit()?;
@@ -267,7 +272,11 @@ impl Store {
             if left == 0 {
                 tx.execute("UPDATE items SET out = 0 WHERE list_id = ?", [list])?;
             }
-            tx.execute("UPDATE items SET out = 1 WHERE id = ?", [item])?;
+            tx.execute(
+                "UPDATE items SET out = 1 + (SELECT max(out) FROM items WHERE list_id = ?)
+                WHERE id = ? AND out = 0",
+                [list, item],
+            )?;
         }
         tx.commit()
     }
@@ -293,7 +302,7 @@ mod tests {
 
     fn left(store: &Store, id: i64) -> Vec<String> {
         let list = store.list(1, id).unwrap().unwrap();
-        let left = list.items.into_iter().filter(|item| !item.out);
+        let left = list.items.into_iter().filter(|item| item.out == 0);
         left.map(|item| item.text).collect()
     }
 
@@ -315,6 +324,27 @@ mod tests {
         assert_eq!(left(&store, id), ["а", "а"]);
         store.reset(1, id).unwrap();
         assert_eq!(left(&store, id), ["а", "б", "а"]);
+    }
+
+    #[test]
+    fn order_of_leaving() {
+        let mut store = Store::in_memory();
+        let id = create(&mut store, 1, "Обед", &["а", "б", "в", "г"]);
+        let order = |store: &Store| -> String {
+            let list = store.list(1, id).unwrap().unwrap();
+            list.by_round().iter().map(|i| i.text.as_str()).collect()
+        };
+        for index in [2, 0, 2] {
+            store.knock_out(1, item(&store, id, index)).unwrap();
+        }
+        assert_eq!(order(&store), "бгва");
+        // Правка порядок выпадения не сбивает.
+        store
+            .save(1, &draft("Обед", &["а", "д", "в", "б"]))
+            .unwrap();
+        assert_eq!(order(&store), "дбва");
+        store.reset(1, id).unwrap();
+        assert_eq!(order(&store), "адвб");
     }
 
     #[test]

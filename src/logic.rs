@@ -182,26 +182,31 @@ fn pick_saved(list: &List) -> Choice {
 fn knock_out(list: &List) -> Choice {
     let total = list.items.len();
     let new_round = list.left() == 0;
-    let rows: Vec<_> = list
-        .items
+    let (mut items, alive) = if new_round {
+        (list.items.iter().collect(), total)
+    } else {
+        (list.by_round(), list.left())
+    };
+    let names: Vec<_> = items[..alive].iter().map(|i| i.text.as_str()).collect();
+    // Победитель выпал последним, поэтому уходит в конец.
+    let winner = items.remove(random_index(alive));
+    items.push(winner);
+    let rows: Vec<_> = items
         .iter()
-        .map(|item| (item.text.as_str(), item.out && !new_round))
+        .map(|item| (item.text.as_str(), item.out > 0 && !new_round))
         .collect();
-    let alive: Vec<usize> = (0..total).filter(|&i| !rows[i].1).collect();
-    let winner = alive[random_index(alive.len())];
-    let names: Vec<_> = alive.iter().map(|&i| rows[i].0).collect();
     Choice {
-        id: format!("k{}", list.items[winner].id),
+        id: format!("k{}", winner.id),
         title: if new_round {
             format!("🪓 {}: новый круг", list.name)
         } else {
-            format!("🪓 {}: осталось {} из {total}", list.name, alive.len())
+            format!("🪓 {}: осталось {} из {total}", list.name, alive)
         },
         description: names.join(", "),
         message: verdict(
             &rows,
-            winner,
-            match alive.len() - 1 {
+            total - 1,
+            match alive - 1 {
                 0 => format!("{}: это был последний", list.name),
                 left => format!("{} на вылет: осталось {left} из {total}", list.name),
             },
@@ -262,7 +267,7 @@ pub fn menu(query: &str, lists: &[List]) -> Vec<Choice> {
             }
             if list.knockout {
                 result.push(knock_out(list));
-                if list.items.iter().any(|item| item.out) {
+                if list.items.iter().any(|item| item.out > 0) {
                     result.push(reset(list));
                 }
             }
@@ -458,7 +463,7 @@ mod tests {
         let items = out.iter().enumerate().map(|(i, &out)| Item {
             id: id * 100 + i as i64,
             text: format!("в{i}"),
-            out,
+            out: u32::from(out),
         });
         List {
             id,
@@ -509,8 +514,14 @@ mod tests {
         assert_eq!(choice.title, "🪓 Обед: осталось 2 из 4");
         let quote = &message(&choice)["blocks"][1];
         assert_eq!(quote["credit"], "Обед на вылет: осталось 1 из 4");
-        let first = &quote["blocks"][0]["items"][0]["blocks"][0]["text"];
-        assert_eq!(first["type"], "strikethrough");
+        let styles: Vec<_> = (0..4)
+            .map(|i| quote["blocks"][0]["items"][i]["blocks"][0]["text"]["type"].clone())
+            .collect();
+        // Оставшийся, выпавшие раньше, победитель.
+        assert_eq!(
+            json!(styles),
+            json!([null, "strikethrough", "strikethrough", "bold"])
+        );
 
         let last = knock_out(&list(1, "Обед", true, &[true, false]));
         assert_eq!(

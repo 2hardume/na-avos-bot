@@ -113,13 +113,17 @@ fn all_lists(store: &Store, user: i64) -> Result<Reply> {
 
 fn one_list(list: &List, name: &str, note: &str) -> Reply {
     let (id, total) = (list.id, list.items.len());
-    let rows: Vec<_> = list
-        .items
+    let items = if list.knockout {
+        list.by_round()
+    } else {
+        list.items.iter().collect()
+    };
+    let rows: Vec<_> = items
         .iter()
         .enumerate()
         .map(|(i, item)| {
             let text = escape(&item.text);
-            if list.knockout && item.out {
+            if list.knockout && item.out > 0 {
                 format!("{}. <s>{text}</s>", i + 1)
             } else {
                 format!("{}. {text}", i + 1)
@@ -284,7 +288,7 @@ mod tests {
         let press = |store: &Store, data: &str| on_button(store, "bot", 1, data).unwrap();
         assert!(press(&store, "knockout:1").text.contains("Осталось 3 из 3"));
         store.knock_out(1, 2).unwrap();
-        assert!(press(&store, "open:1").text.contains("2. <s>суши</s>"));
+        assert!(press(&store, "open:1").text.contains("3. <s>суши</s>"));
         assert!(press(&store, "reset:1").text.contains("Осталось 3 из 3"));
         assert!(!press(&store, "usual:1").text.contains("вылет"));
 
