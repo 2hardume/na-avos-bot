@@ -16,6 +16,4 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 serde_json = "1"
 
 [profile.release]
-strip = true
-lto = true
-codegen-units = 1
+strip = true # без LTO: с ней релиз собирается вдвое дольше, а бинарник меньше лишь на 10%
