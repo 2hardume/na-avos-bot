@@ -5,9 +5,14 @@ use std::sync::LazyLock;
 use frankenstein::rich_message::{
     InputRichBlock, InputRichBlockExpandableBlockQuotation, InputRichBlockList,
     InputRichBlockListItem, InputRichBlockParagraph, InputRichBlockSectionHeading,
-    InputRichMessage, RichText, RichTextBold, RichTextObject,
+    InputRichMessage, RichText, RichTextBold, RichTextStrikethrough,
 };
 use regex::Regex;
+
+use crate::store::List;
+
+/// Больше строк Telegram в меню не принимает.
+const MAX_CHOICES: usize = 50;
 
 static RANGE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:от\s+)?(-?[0-9]+)(?:\s*(?:\.{2,3}|…|[-–—:])\s*|\s+до\s+|\s+)(-?[0-9]+)$")
@@ -20,7 +25,7 @@ static OR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\s+или\s+").un
 /// Строка в меню. Результат в title и description не показываем:
 /// иначе можно перебирать запросы, пока не выпадет нужное.
 pub struct Choice {
-    pub id: &'static str,
+    pub id: String,
     pub title: String,
     pub description: String,
     pub message: InputRichMessage,
@@ -44,7 +49,7 @@ fn random_index(len: usize) -> usize {
     random_up_to(len as u128 - 1) as usize
 }
 
-fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -58,7 +63,7 @@ fn number(a: i128, b: i128) -> Choice {
     let (low, high) = (a.min(b), a.max(b));
     let value = low.wrapping_add_unsigned(random_up_to(high.abs_diff(low)));
     Choice {
-        id: "number",
+        id: "number".into(),
         title: format!("🎲 Число от {low} до {high}"),
         description: "Нажми, чтобы бросить".into(),
         message: html(format!(
@@ -78,31 +83,36 @@ fn yes_no(question: &str) -> Choice {
         )
     };
     Choice {
-        id: "yesno",
+        id: "yesno".into(),
         title: "🪙 Да или нет".into(),
         description,
         message: html(format!("{quote}<h2>{answer}</h2>")),
     }
 }
 
-fn pick(items: &[&str]) -> Choice {
-    let count = items.len();
-    let winner = random_index(count);
+/// Склонение после «из»: из 21 варианта, из 5 вариантов.
+fn of_items(count: usize) -> String {
     let noun = if count % 10 == 1 && count % 100 != 11 {
         "варианта"
     } else {
         "вариантов"
     };
+    format!("{count} {noun}")
+}
+
+/// Победитель заголовком, под ним все варианты в цитате. Выпавшие раньше зачёркнуты.
+fn verdict(items: &[(&str, bool)], winner: usize, credit: String) -> InputRichMessage {
     let numbered = items
         .iter()
         .enumerate()
-        .map(|(i, &item)| {
+        .map(|(i, &(item, out))| {
+            let text = RichText::from(item);
             let text = if i == winner {
-                RichText::Object(RichTextObject::Bold(
-                    RichTextBold::builder().text(RichText::from(item)).build(),
-                ))
+                RichTextBold::builder().text(text).build().into()
+            } else if out {
+                RichTextStrikethrough::builder().text(text).build().into()
             } else {
-                RichText::from(item)
+                text
             };
             InputRichBlockListItem::builder()
                 .blocks(vec![InputRichBlock::Paragraph(
@@ -114,7 +124,7 @@ fn pick(items: &[&str]) -> Choice {
         })
         .collect();
     let heading = InputRichBlockSectionHeading::builder()
-        .text(format!("🎯 {}", items[winner]).into())
+        .text(format!("🎯 {}", items[winner].0).into())
         .size(2)
         .build();
     // Длинную цитату Telegram сворачивает сам.
@@ -122,18 +132,92 @@ fn pick(items: &[&str]) -> Choice {
         .blocks(vec![InputRichBlock::List(
             InputRichBlockList::builder().items(numbered).build(),
         )])
-        .credit(format!("Выбрано из {count} {noun}").into())
+        .credit(credit.into())
         .build();
+    InputRichMessage::builder()
+        .blocks(vec![
+            InputRichBlock::Heading(heading),
+            InputRichBlock::ExpandableBlockquote(quote),
+        ])
+        .build()
+}
+
+fn pick(items: &[&str]) -> Choice {
+    let count = items.len();
+    let rows: Vec<_> = items.iter().map(|&item| (item, false)).collect();
     Choice {
-        id: "pick",
+        id: "pick".into(),
         title: format!("🎯 Выбрать из списка ({count})"),
         description: items.join(", "),
-        message: InputRichMessage::builder()
-            .blocks(vec![
-                InputRichBlock::Heading(heading),
-                InputRichBlock::ExpandableBlockquote(quote),
-            ])
-            .build(),
+        message: verdict(
+            &rows,
+            random_index(count),
+            format!("Выбрано из {}", of_items(count)),
+        ),
+    }
+}
+
+/// Обычный выбор из сохранённого списка.
+fn pick_saved(list: &List) -> Choice {
+    let rows: Vec<_> = list
+        .items
+        .iter()
+        .map(|i| (i.text.as_str(), false))
+        .collect();
+    let names: Vec<_> = rows.iter().map(|row| row.0).collect();
+    Choice {
+        id: format!("s{}", list.id),
+        title: format!("📋 {}", list.name),
+        description: names.join(", "),
+        message: verdict(
+            &rows,
+            random_index(rows.len()),
+            format!("{}: выбрано из {}", list.name, of_items(rows.len())),
+        ),
+    }
+}
+
+/// Выбор на вылет: только из тех, кто ещё не выпал. Вариант вычёркивается
+/// после отправки, его номер едет в `id` и вернётся в `chosen_inline_result`.
+fn knock_out(list: &List) -> Choice {
+    let total = list.items.len();
+    let new_round = list.left() == 0;
+    let rows: Vec<_> = list
+        .items
+        .iter()
+        .map(|item| (item.text.as_str(), item.out && !new_round))
+        .collect();
+    let alive: Vec<usize> = (0..total).filter(|&i| !rows[i].1).collect();
+    let winner = alive[random_index(alive.len())];
+    let names: Vec<_> = alive.iter().map(|&i| rows[i].0).collect();
+    Choice {
+        id: format!("k{}", list.items[winner].id),
+        title: if new_round {
+            format!("🪓 {}: новый круг", list.name)
+        } else {
+            format!("🪓 {}: осталось {} из {total}", list.name, alive.len())
+        },
+        description: names.join(", "),
+        message: verdict(
+            &rows,
+            winner,
+            match alive.len() - 1 {
+                0 => format!("{}: это был последний", list.name),
+                left => format!("{} на вылет: осталось {left} из {total}", list.name),
+            },
+        ),
+    }
+}
+
+fn reset(list: &List) -> Choice {
+    Choice {
+        id: format!("r{}", list.id),
+        title: format!("🔄 {}: начать заново", list.name),
+        description: "Вернуть все выпавшие варианты".into(),
+        message: html(format!(
+            "<h2>🔄 {}</h2><footer>Все варианты снова в игре</footer>",
+            escape(&list.name)
+        )),
     }
 }
 
@@ -157,7 +241,42 @@ fn parse_pair(pattern: &Regex, query: &str) -> Option<(i128, i128)> {
 }
 
 /// Что показать в меню на такой запрос.
-pub fn choices(query: &str) -> Vec<Choice> {
+pub fn menu(query: &str, lists: &[List]) -> Vec<Choice> {
+    let query = query.trim();
+    let mut result = Vec::new();
+    if query.is_empty() {
+        result = choices(query);
+        for list in lists {
+            result.push(if list.knockout {
+                knock_out(list)
+            } else {
+                pick_saved(list)
+            });
+        }
+    } else {
+        // Набирают название списка: он идёт первым, со всеми действиями.
+        let query_key = query.to_lowercase();
+        for list in lists {
+            if !list.name.to_lowercase().starts_with(&query_key) {
+                continue;
+            }
+            if list.knockout {
+                result.push(knock_out(list));
+                if list.items.iter().any(|item| item.out) {
+                    result.push(reset(list));
+                }
+            }
+            result.push(pick_saved(list));
+        }
+        // Место для обычных вариантов оставляем всегда.
+        result.truncate(MAX_CHOICES - 2);
+        result.extend(choices(query));
+    }
+    result.truncate(MAX_CHOICES);
+    result
+}
+
+fn choices(query: &str) -> Vec<Choice> {
     let query = query.trim();
     if query.is_empty() {
         return vec![number(1, 100), yes_no("")];
@@ -196,6 +315,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::store::Item;
 
     fn message(choice: &Choice) -> Value {
         serde_json::to_value(&choice.message).unwrap()
@@ -304,8 +424,13 @@ mod tests {
     }
 
     #[test]
-    fn menu() {
-        let ids = |query: &str| choices(query).iter().map(|c| c.id).collect::<Vec<_>>();
+    fn plain_menu() {
+        let ids = |query: &str| {
+            choices(query)
+                .iter()
+                .map(|c| c.id.clone())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(ids("Вася Петя"), ["yesno", "pick"]);
         assert_eq!(ids("1, 100"), ["pick", "number"]);
         assert_eq!(ids(","), ["yesno"]);
@@ -327,5 +452,75 @@ mod tests {
             assert_eq!(quote["type"], "expandable_blockquote");
             assert_eq!(quote["credit"], json!(format!("Выбрано из {words}")));
         }
+    }
+
+    fn list(id: i64, name: &str, knockout: bool, out: &[bool]) -> List {
+        let items = out.iter().enumerate().map(|(i, &out)| Item {
+            id: id * 100 + i as i64,
+            text: format!("в{i}"),
+            out,
+        });
+        List {
+            id,
+            name: name.into(),
+            knockout,
+            items: items.collect(),
+        }
+    }
+
+    #[test]
+    fn saved_lists_in_menu() {
+        let lists = [
+            list(1, "Обед", false, &[false; 3]),
+            list(2, "Общий", true, &[true, false]),
+            list(3, "Свежий", true, &[false; 2]),
+        ];
+        let ids = |query: &str| -> Vec<String> {
+            menu(query, &lists).into_iter().map(|c| c.id).collect()
+        };
+        assert_eq!(ids("")[..4], ["number", "yesno", "s1", "k201"]);
+        assert_eq!(ids("").len(), 5);
+        assert_eq!(ids("обед"), ["s1", "yesno"]);
+        assert_eq!(ids("ОБ"), ["s1", "k201", "r2", "s2", "yesno"]);
+        assert_eq!(ids("све")[1..], ["s3", "yesno"]);
+        assert_eq!(ids("а, б"), ["pick"]);
+    }
+
+    #[test]
+    fn menu_fits_telegram_limit() {
+        let lists: Vec<_> = (0..40)
+            .map(|i| list(i, "Обед", true, &[true, false]))
+            .collect();
+        for query in ["", "о", "обед"] {
+            let ids: Vec<_> = menu(query, &lists).into_iter().map(|c| c.id).collect();
+            assert!(ids.len() <= MAX_CHOICES);
+            assert!(ids.contains(&"yesno".to_owned()));
+            assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), ids.len());
+        }
+    }
+
+    #[test]
+    fn knockout_picks_only_remaining() {
+        let round = list(1, "Обед", true, &[true, false, true, false]);
+        let seen: BTreeSet<_> = (0..200).map(|_| knock_out(&round).id).collect();
+        assert_eq!(seen, ["k101".to_owned(), "k103".to_owned()].into());
+
+        let choice = knock_out(&round);
+        assert_eq!(choice.title, "🪓 Обед: осталось 2 из 4");
+        let quote = &message(&choice)["blocks"][1];
+        assert_eq!(quote["credit"], "Обед на вылет: осталось 1 из 4");
+        let first = &quote["blocks"][0]["items"][0]["blocks"][0]["text"];
+        assert_eq!(first["type"], "strikethrough");
+
+        let last = knock_out(&list(1, "Обед", true, &[true, false]));
+        assert_eq!(
+            message(&last)["blocks"][1]["credit"],
+            "Обед: это был последний"
+        );
+
+        let finished = list(1, "Обед", true, &[true; 3]);
+        let seen: BTreeSet<_> = (0..200).map(|_| knock_out(&finished).id).collect();
+        assert_eq!(seen.len(), 3);
+        assert_eq!(knock_out(&finished).title, "🪓 Обед: новый круг");
     }
 }

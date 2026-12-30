@@ -10,6 +10,8 @@ Restart=always
 RestartSec=5
 # Отдельный временный пользователь: до файлов других сервисов бот не достанет.
 DynamicUser=yes
+# Списки лежат в /var/lib/na-avos-bot/bot.db и переживают обновления.
+StateDirectory=na-avos-bot
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
