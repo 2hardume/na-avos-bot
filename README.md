@@ -1,6 +1,9 @@
+<img src="assets/avatar.png" width="128" alt="Подмигивающий кубик">
+
 # На авось
 
-Telegram-бот [@na_avos_bot](https://t.me/na_avos_bot) для случайного выбора. Вызывается в любом чате:
+Telegram-бот, который выбирает за тебя: [@na_avos_bot](https://t.me/na_avos_bot).
+Работает прямо в любом чате, добавлять его никуда не нужно. Набери имя бота и запрос:
 
 | Запрос | Что делает |
 |---|---|
@@ -12,7 +15,7 @@ Telegram-бот [@na_avos_bot](https://t.me/na_avos_bot) для случайно
 | `@na_avos_bot чай или кофе` | одно из двух |
 | `@na_avos_bot обед` | случайное из сохранённого списка «Обед» |
 
-Результат виден только после отправки, чтобы нельзя было выбрать удобный.
+Результат виден только после отправки, поэтому подсмотреть и выбрать удобный нельзя.
 Случайность берётся из генератора операционной системы.
 
 ## Свои списки
@@ -21,8 +24,48 @@ Telegram-бот [@na_avos_bot](https://t.me/na_avos_bot) для случайно
 Там же их можно изменить и удалить. Каждый видит только свои списки.
 
 В режиме «на вылет» выпавший вариант больше не участвует, пока список не закончится
-или его не начнут заново. Оставшиеся показаны сверху, выпавшие снизу по порядку. Вариант вычёркивается, когда сообщение отправлено: Telegram
-присылает об этом `chosen_inline_result`. Нужную настройку бот включает сам при запуске.
+или его не начнут заново. Оставшиеся показаны сверху, выпавшие снизу по порядку.
+
+Бот хранит только эти списки и номер их владельца в Telegram. Запросы из чатов не сохраняет.
+
+## Запуск у себя
+
+1. Создай бота в [@BotFather](https://t.me/BotFather) и включи inline-режим: `/setinline`.
+2. Установи [Rust](https://rustup.rs) и компилятор C, он нужен для SQLite.
+3. В папке репозитория:
+   ```
+   cp .env.example .env      # впиши токен после BOT_TOKEN=
+   cargo run
+   ```
+
+Списки появятся в файле `bot.db` рядом. Тесты: `cargo test`.
+С одним токеном может работать только одна копия бота.
+
+## Установка на сервер
+
+Нужен Linux x86_64 с systemd. Порты и веб-сервер боту не нужны.
+
+```
+curl -fsSL https://raw.githubusercontent.com/2hardume/na-avos-bot/main/deploy/update.sh -o update.sh
+sudo install -D -m 755 update.sh /opt/na-avos-bot/update.sh
+sudo install -d -m 700 /etc/na-avos-bot
+sudo nano /etc/na-avos-bot/env           # BOT_TOKEN=токен от @BotFather
+sudo /opt/na-avos-bot/update.sh
+```
+
+Скрипт ставит последний [релиз](https://github.com/2hardume/na-avos-bot/releases) и запускает
+сервис. Та же последняя команда обновляет бота. Если новая версия не запустится, вернётся
+предыдущая. Конкретная версия: `sudo /opt/na-avos-bot/update.sh v0.1.0`.
+
+Логи: `journalctl -u na-avos-bot -f`.
+Списки лежат в `/var/lib/na-avos-bot/bot.db`, обновления их не трогают.
+
+Чтобы ставить релизы своего форка, поменяй `REPO` в `deploy/update.sh`.
+
+## Релиз
+
+**Actions → Release → Run workflow.** GitHub прогонит тесты, соберёт статический
+бинарник и выложит его в Releases. Номер версии увеличится сам.
 
 ## Код
 
@@ -31,52 +74,11 @@ Telegram-бот [@na_avos_bot](https://t.me/na_avos_bot) для случайно
 - `src/draft.rs`: разбор сообщения со списком
 - `src/store.rs`: списки в SQLite
 - `src/main.rs`: общение с Telegram
+- `assets/icons`: картинки для меню
 
-## Запуск на своём компьютере
+Вариант вычёркивается «на вылет», когда сообщение отправлено: Telegram присылает об этом
+`chosen_inline_result`. Нужную настройку бот включает сам при запуске.
 
-Нужен [Rust](https://rustup.rs).
+## Лицензия
 
-```
-cp .env.example .env      # впиши токен после BOT_TOKEN=
-cargo run
-cargo test
-```
-
-Одновременно с одним токеном может работать только одна копия бота.
-Если бот уже запущен на сервере, для проверок заведи второго в @BotFather.
-
-## Релиз
-
-**Actions → Release → Run workflow.** GitHub прогонит тесты, соберёт бинарник для
-Linux x86_64 и выложит его в Releases. Первая версия будет `v0.1.0`.
-
-Потом на сервере:
-
-```
-sudo /opt/na-avos-bot/update.sh
-```
-
-Скрипт поставит последний релиз. Если он не запустится, вернёт предыдущий.
-Поставить конкретную версию: `sudo /opt/na-avos-bot/update.sh v0.1.0`.
-
-## Первая установка на сервер
-
-Нужен Linux x86_64 с systemd. Порты и nginx боту не нужны.
-
-1. Выпусти токен GitHub: Settings → Developer settings → Fine-grained tokens.
-   Доступ только к `2hardume/na-avos-bot`, право **Contents: Read-only**.
-2. Скопируй скрипт со своего компьютера, из папки репозитория:
-   ```
-   scp deploy/update.sh ПОЛЬЗОВАТЕЛЬ@СЕРВЕР:/tmp/
-   ```
-3. На сервере:
-   ```
-   sudo install -D -m 755 /tmp/update.sh /opt/na-avos-bot/update.sh
-   sudo install -d -m 700 /etc/na-avos-bot
-   sudo nano /etc/na-avos-bot/env           # BOT_TOKEN=токен от @BotFather
-   sudo nano /etc/na-avos-bot/deploy.env    # GITHUB_TOKEN=токен из шага 1
-   sudo /opt/na-avos-bot/update.sh
-   ```
-
-Логи: `journalctl -u na-avos-bot -f`.
-Списки лежат в `/var/lib/na-avos-bot/bot.db`, обновления их не трогают.
+[MIT](LICENSE)

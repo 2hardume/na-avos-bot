@@ -5,8 +5,6 @@
 #   sudo /opt/na-avos-bot/update.sh v0.1.0     конкретный релиз
 #
 # Если новая версия не запустилась, возвращает предыдущую.
-# Токен GitHub (Contents: Read-only) лежит в /etc/na-avos-bot/deploy.env:
-#   GITHUB_TOKEN=github_pat_...
 set -euo pipefail
 
 REPO="2hardume/na-avos-bot"
@@ -18,17 +16,9 @@ KEEP=3
 die() { echo "Ошибка: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "запусти через sudo"
 [ -s "$CONF_DIR/env" ] || die "нет файла $CONF_DIR/env с BOT_TOKEN"
-[ -s "$CONF_DIR/deploy.env" ] || die "нет файла $CONF_DIR/deploy.env с GITHUB_TOKEN"
-# shellcheck source=/dev/null
-. "$CONF_DIR/deploy.env"
-[ -n "${GITHUB_TOKEN:-}" ] || die "в $CONF_DIR/deploy.env пустой GITHUB_TOKEN"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-
-# Токен передаём через файл, чтобы его не было видно в списке процессов.
-printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN" > "$TMP/auth"
-github() { curl -fsSL --retry 3 -K "$TMP/auth" "$@"; }
 
 # Делает релиз текущим и проверяет, что процесс живёт, а не перезапускается по кругу.
 activate() {
@@ -48,18 +38,18 @@ case "${1:-latest}" in
   latest) RELEASE="latest" ;;
   *) RELEASE="tags/$1" ;;
 esac
-github "https://api.github.com/repos/$REPO/releases/$RELEASE" > "$TMP/release.json" ||
-  die "релиз не найден: проверь срок и права GITHUB_TOKEN и что релиз уже есть"
-TAG=$(grep -o '"tag_name": *"[^"]*"' "$TMP/release.json" | head -n1 | cut -d'"' -f4)
-ASSET=$(grep -o "https://api.github.com/repos/$REPO/releases/assets/[0-9]*" "$TMP/release.json" | head -n1 || true)
-[ -n "$ASSET" ] || die "в релизе $TAG нет архива"
+curl -fsSL --retry 3 "https://api.github.com/repos/$REPO/releases/$RELEASE" > "$TMP/release.json" ||
+  die "релиз не найден"
+TAG=$(grep -o '"tag_name": *"[^"]*"' "$TMP/release.json" | head -n1 | cut -d'"' -f4 || true)
+[ -n "$TAG" ] || die "GitHub не назвал версию релиза"
 
 TARGET="$APP_DIR/releases/$TAG"
 PREVIOUS=$(readlink "$APP_DIR/current" || true)
 
 if [ ! -d "$TARGET" ]; then
   echo "Скачиваю $TAG"
-  github -H "Accept: application/octet-stream" -o "$TMP/bot.tar.gz" "$ASSET"
+  curl -fsSL --retry 3 -o "$TMP/bot.tar.gz" \
+    "https://github.com/$REPO/releases/download/$TAG/na-avos-bot-linux-x86_64.tar.gz"
   mkdir "$TMP/new"
   tar -xzf "$TMP/bot.tar.gz" -C "$TMP/new" --no-same-owner
   chmod 755 "$TMP/new"

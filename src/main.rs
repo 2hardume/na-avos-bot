@@ -27,6 +27,8 @@ use frankenstein::{Error, TelegramApi};
 use store::Store;
 
 const POLL_SECONDS: u32 = 50;
+/// Telegram сам скачивает картинки для меню, поэтому ссылка должна быть публичной.
+const ICONS: &str = "https://raw.githubusercontent.com/2hardume/na-avos-bot/main/assets/icons";
 
 #[derive(Debug, thiserror::Error)]
 enum Failure {
@@ -56,6 +58,7 @@ impl App {
                         .id(choice.id)
                         .title(choice.title)
                         .description(choice.description)
+                        .thumbnail_url(format!("{ICONS}/{}.jpg", choice.icon))
                         .input_message_content(InputMessageContent::Rich(content))
                         .build(),
                 )

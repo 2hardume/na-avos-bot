@@ -26,6 +26,8 @@ static OR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\s+или\s+").un
 /// иначе можно перебирать запросы, пока не выпадет нужное.
 pub struct Choice {
     pub id: String,
+    /// Имя картинки из `assets/icons`.
+    pub icon: &'static str,
     pub title: String,
     pub description: String,
     pub message: InputRichMessage,
@@ -64,7 +66,8 @@ fn number(a: i128, b: i128) -> Choice {
     let value = low.wrapping_add_unsigned(random_up_to(high.abs_diff(low)));
     Choice {
         id: "number".into(),
-        title: format!("🎲 Число от {low} до {high}"),
+        icon: "chislo",
+        title: format!("Число от {low} до {high}"),
         description: "Нажми, чтобы бросить".into(),
         message: html(format!(
             "<h2>🎲 {value}</h2><footer>от {low} до {high}</footer>"
@@ -84,7 +87,8 @@ fn yes_no(question: &str) -> Choice {
     };
     Choice {
         id: "yesno".into(),
-        title: "🪙 Да или нет".into(),
+        icon: "da-net",
+        title: "Да или нет".into(),
         description,
         message: html(format!("{quote}<h2>{answer}</h2>")),
     }
@@ -147,7 +151,8 @@ fn pick(items: &[&str]) -> Choice {
     let rows: Vec<_> = items.iter().map(|&item| (item, false)).collect();
     Choice {
         id: "pick".into(),
-        title: format!("🎯 Выбрать из списка ({count})"),
+        icon: "iz-spiska",
+        title: format!("Выбрать из списка ({count})"),
         description: items.join(", "),
         message: verdict(
             &rows,
@@ -167,7 +172,8 @@ fn pick_saved(list: &List) -> Choice {
     let names: Vec<_> = rows.iter().map(|row| row.0).collect();
     Choice {
         id: format!("s{}", list.id),
-        title: format!("📋 {}", list.name),
+        icon: "svoy-spisok",
+        title: list.name.clone(),
         description: names.join(", "),
         message: verdict(
             &rows,
@@ -197,10 +203,11 @@ fn knock_out(list: &List) -> Choice {
         .collect();
     Choice {
         id: format!("k{}", winner.id),
+        icon: "na-vylet",
         title: if new_round {
-            format!("🪓 {}: новый круг", list.name)
+            format!("{} на вылет: новый круг", list.name)
         } else {
-            format!("🪓 {}: осталось {} из {total}", list.name, alive)
+            format!("{} на вылет: осталось {} из {total}", list.name, alive)
         },
         description: names.join(", "),
         message: verdict(
@@ -217,7 +224,8 @@ fn knock_out(list: &List) -> Choice {
 fn reset(list: &List) -> Choice {
     Choice {
         id: format!("r{}", list.id),
-        title: format!("🔄 {}: начать заново", list.name),
+        icon: "zanovo",
+        title: format!("{}: начать заново", list.name),
         description: "Вернуть все выпавшие варианты".into(),
         message: html(format!(
             "<h2>🔄 {}</h2><footer>Все варианты снова в игре</footer>",
@@ -368,7 +376,7 @@ mod tests {
             let mut seen = BTreeSet::new();
             for _ in 0..3000 {
                 let choice = &choices(query)[0];
-                assert_eq!(choice.title, format!("🎲 Число от {low} до {high}"));
+                assert_eq!(choice.title, format!("Число от {low} до {high}"));
                 let html = html_of(choice);
                 let value = html.strip_prefix("<h2>🎲 ").unwrap();
                 seen.insert(value.split('<').next().unwrap().parse::<i32>().unwrap());
@@ -492,6 +500,21 @@ mod tests {
     }
 
     #[test]
+    fn icons_exist() {
+        let lists = [list(1, "Обед", true, &[true, false])];
+        let icons: BTreeSet<_> = ["1, 2", "обед"]
+            .iter()
+            .flat_map(|query| menu(query, &lists))
+            .map(|choice| choice.icon)
+            .collect();
+        assert_eq!(icons.len(), 6);
+        for icon in icons {
+            let path = format!("{}/assets/icons/{icon}.jpg", env!("CARGO_MANIFEST_DIR"));
+            assert!(std::fs::exists(path).unwrap(), "{icon}");
+        }
+    }
+
+    #[test]
     fn menu_fits_telegram_limit() {
         let lists: Vec<_> = (0..40)
             .map(|i| list(i, "Обед", true, &[true, false]))
@@ -511,7 +534,7 @@ mod tests {
         assert_eq!(seen, ["k101".to_owned(), "k103".to_owned()].into());
 
         let choice = knock_out(&round);
-        assert_eq!(choice.title, "🪓 Обед: осталось 2 из 4");
+        assert_eq!(choice.title, "Обед на вылет: осталось 2 из 4");
         let quote = &message(&choice)["blocks"][1];
         assert_eq!(quote["credit"], "Обед на вылет: осталось 1 из 4");
         let styles: Vec<_> = (0..4)
@@ -532,6 +555,6 @@ mod tests {
         let finished = list(1, "Обед", true, &[true; 3]);
         let seen: BTreeSet<_> = (0..200).map(|_| knock_out(&finished).id).collect();
         assert_eq!(seen.len(), 3);
-        assert_eq!(knock_out(&finished).title, "🪓 Обед: новый круг");
+        assert_eq!(knock_out(&finished).title, "Обед на вылет: новый круг");
     }
 }

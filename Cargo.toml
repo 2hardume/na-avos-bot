@@ -2,6 +2,7 @@
 name = "na-avos-bot"
 version = "0.0.0" # версию задаёт тег релиза
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 dotenvy = "0.15"
