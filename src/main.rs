@@ -14,8 +14,8 @@ use frankenstein::inline_mode::{
     InlineQueryResultsButton, InputMessageContent, InputRichMessageContent,
 };
 use frankenstein::methods::{
-    AnswerCallbackQueryParams, AnswerInlineQueryParams, EditMessageTextParams, GetUpdatesParams,
-    SendMessageParams, SetMyCommandsParams, SetMySettingsParams,
+    AnswerCallbackQueryParams, AnswerInlineQueryParams, DeleteMessageParams, EditMessageTextParams,
+    GetUpdatesParams, SendMessageParams, SetMyCommandsParams, SetMySettingsParams,
 };
 use frankenstein::types::{
     AllowedUpdate, BotCommand, CallbackQuery, ChatType, MaybeInaccessibleMessage, Message,
@@ -114,6 +114,14 @@ impl App {
             .reply_markup(ReplyMarkup::InlineKeyboardMarkup(reply.buttons))
             .build();
         self.bot.send_message(&params)?;
+        // Команду отправил Telegram, а не человек, в чате она лишняя.
+        if private::from_menu_button(text) {
+            let command = DeleteMessageParams::builder()
+                .chat_id(message.chat.id)
+                .message_id(message.message_id)
+                .build();
+            self.bot.delete_message(&command)?;
+        }
         Ok(())
     }
 

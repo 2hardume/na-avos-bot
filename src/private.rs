@@ -161,6 +161,11 @@ fn one_list(list: &List, name: &str, note: &str) -> Reply {
     reply(text, buttons)
 }
 
+/// Пришли по кнопке над меню: `/start` с меткой Telegram отправляет сам.
+pub fn from_menu_button(text: &str) -> bool {
+    matches!(text, "/start new" | "/start lists")
+}
+
 /// Ответ на сообщение в личке. `name` — имя бота.
 pub fn on_text(store: &mut Store, name: &str, user: i64, text: &str) -> Result<Reply> {
     if text.starts_with('/') {
