@@ -1,0 +1,19 @@
+[package]
+name = "na-avos-bot"
+version = "0.0.0" # версию задаёт тег релиза
+edition = "2024"
+
+[dependencies]
+dotenvy = "0.15"
+frankenstein = { version = "0.54", features = ["client-ureq"] }
+getrandom = "0.4"
+regex = "1"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

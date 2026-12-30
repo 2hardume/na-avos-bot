@@ -1,0 +1,19 @@
+[Unit]
+Description=na-avos-bot (Telegram)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/opt/na-avos-bot/current/na-avos-bot
+EnvironmentFile=/etc/na-avos-bot/env
+Restart=always
+RestartSec=5
+# Отдельный временный пользователь: до файлов других сервисов бот не достанет.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

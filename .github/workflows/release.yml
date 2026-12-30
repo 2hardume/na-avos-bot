@@ -1,0 +1,67 @@
+name: Release
+
+# Actions → Release → Run workflow. Версия считается от последнего тега v*.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Какую часть версии увеличить"
+        type: choice
+        default: patch
+        options: [patch, minor, major]
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+
+  release:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TARGET: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Next version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          LATEST=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n1)
+          if [ -z "$LATEST" ]; then
+            VERSION=0.1.0
+          else
+            IFS=. read -r MAJOR MINOR PATCH <<< "${LATEST#v}"
+            case "$BUMP" in
+              major) VERSION="$((MAJOR + 1)).0.0" ;;
+              minor) VERSION="$MAJOR.$((MINOR + 1)).0" ;;
+              patch) VERSION="$MAJOR.$MINOR.$((PATCH + 1))" ;;
+            esac
+          fi
+          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
+      - name: Install musl
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q musl-tools
+          rustup target add "$TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - run: cargo build --locked --release --target "$TARGET"
+      - name: Pack
+        run: |
+          mkdir dist
+          cp "target/$TARGET/release/na-avos-bot" deploy/na-avos-bot.service dist/
+          tar -czf na-avos-bot-linux-x86_64.tar.gz -C dist .
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" na-avos-bot-linux-x86_64.tar.gz --target "$GITHUB_SHA" --title "$TAG" --generate-notes
