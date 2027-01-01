@@ -176,6 +176,8 @@ pub fn on_text(store: &mut Store, name: &str, user: i64, text: &str) -> Result<R
         return match (command, words.next()) {
             ("/new", _) | ("/start", Some("new")) => Ok(new_list()),
             ("/lists", _) | ("/start", Some("lists")) => all_lists(store, user),
+            // Нужен владельцу бота для ADMIN_ID, поэтому в меню команд его нет.
+            ("/id", _) => Ok(reply(format!("Твой id: <code>{user}</code>"), vec![])),
             _ => Ok(start(name)),
         };
     }
@@ -282,6 +284,7 @@ mod tests {
         assert!(say(&mut store, "/start").text.contains("@bot обед"));
         assert!(say(&mut store, "/start new").text.contains("Отправь одним"));
         assert!(say(&mut store, "/lists").text.contains("пока нет"));
+        assert_eq!(say(&mut store, "/id").text, "Твой id: <code>1</code>");
         assert!(say(&mut store, "привет").text.starts_with("Не понял"));
 
         let saved = say(&mut store, "Обед: <b>, суши, рамен");

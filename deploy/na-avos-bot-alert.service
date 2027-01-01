@@ -1,0 +1,5 @@
+[Unit]
+Description=na-avos-bot: сообщить о падении
+
+[Service]
+ExecStart=/opt/na-avos-bot/alert.sh watch

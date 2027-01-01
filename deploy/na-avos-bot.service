@@ -8,6 +8,8 @@ ExecStart=/opt/na-avos-bot/current/na-avos-bot
 EnvironmentFile=/etc/na-avos-bot/env
 Restart=always
 RestartSec=5
+# Сообщает о падении. «+»: от root, иначе скрипту не прочитать токен. «-»: сбой скрипта боту не мешает.
+ExecStopPost=-+/opt/na-avos-bot/alert.sh stopped
 # Отдельный временный пользователь: до файлов других сервисов бот не достанет.
 DynamicUser=yes
 # Списки лежат в /var/lib/na-avos-bot/bot.db и переживают обновления.

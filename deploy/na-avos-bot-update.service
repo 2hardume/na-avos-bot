@@ -1,0 +1,8 @@
+[Unit]
+Description=na-avos-bot: поставить новый релиз
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/na-avos-bot/update.sh --auto
