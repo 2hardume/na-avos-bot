@@ -47,7 +47,9 @@ struct App {
 impl App {
     fn on_inline(&self, query: &InlineQuery) -> Result<(), Failure> {
         let lists = self.store.lists(query.from.id as i64)?;
-        let results = logic::menu(&query.query, &lists)
+        let menu = logic::menu(&query.query, &lists);
+        let results = menu
+            .choices
             .into_iter()
             .map(|choice| {
                 let content = InputRichMessageContent::builder()
@@ -58,19 +60,23 @@ impl App {
                         .id(choice.id)
                         .title(choice.title)
                         .description(choice.description)
-                        .thumbnail_url(format!("{ICONS}/{}.jpg", choice.icon))
+                        .thumbnail_url(format!("{ICONS}/{}.png", choice.icon))
                         .input_message_content(InputMessageContent::Rich(content))
                         .build(),
                 )
             })
             .collect();
         // Кнопка над меню открывает личку с ботом.
-        let button = query.query.trim().is_empty().then(|| {
-            let (text, parameter) = if lists.is_empty() {
-                ("➕ Создать свой список", "new")
-            } else {
-                ("📋 Мои списки", "lists")
-            };
+        let button = if let Some(hint) = menu.hint {
+            Some((hint, "help"))
+        } else if !query.query.trim().is_empty() {
+            None
+        } else if lists.is_empty() {
+            Some(("➕ Создать свой список".into(), "new"))
+        } else {
+            Some(("📋 Мои списки".into(), "lists"))
+        };
+        let button = button.map(|(text, parameter)| {
             InlineQueryResultsButton::builder()
                 .text(text)
                 .start_parameter(parameter)

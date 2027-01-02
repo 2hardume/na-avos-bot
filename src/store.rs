@@ -29,6 +29,10 @@ impl List {
         self.items.iter().filter(|item| item.out == 0).count()
     }
 
+    pub fn texts(&self) -> Vec<&str> {
+        self.items.iter().map(|item| item.text.as_str()).collect()
+    }
+
     /// Сначала оставшиеся, как в списке, за ними выпавшие в порядке выпадения.
     pub fn by_round(&self) -> Vec<&Item> {
         let mut items: Vec<_> = self.items.iter().collect();

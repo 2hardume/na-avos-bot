@@ -28,10 +28,10 @@ const FORMAT: &str = "Отправь одним сообщением назва�
 суши
 бургер</code>";
 
-enum Action<'a> {
+enum Action {
     Data(String),
     /// Открыть выбор чата и подставить туда запрос к боту.
-    Share(&'a str),
+    Share(String),
 }
 
 fn reply(text: String, rows: Vec<Vec<(String, Action)>>) -> Reply {
@@ -60,7 +60,7 @@ fn reply(text: String, rows: Vec<Vec<(String, Action)>>) -> Reply {
     }
 }
 
-fn button(text: &str, data: impl Into<String>) -> (String, Action<'static>) {
+fn button(text: &str, data: impl Into<String>) -> (String, Action) {
     (text.into(), Action::Data(data.into()))
 }
 
@@ -73,17 +73,21 @@ fn start(name: &str) -> Reply {
 <code>@{name} 5-15</code> — число от 5 до 15
 <code>@{name} идём гулять?</code> — да или нет
 <code>@{name} пицца, суши, бургер</code> — случайное из списка
+<code>@{name} 2 из: Аня, Петя, Оля</code> — несколько победителей
+<code>@{name} перемешай: Аня, Петя, Оля</code> — случайный порядок
+<code>@{name} 6 из 1-45</code> — несколько разных чисел
+<code>@{name} 2d6</code> — кубики, здесь два по 6 граней
 
 Результат появится после отправки.
 
-Списки, которые нужны часто, сохрани здесь. Потом хватит названия: <code>@{name} обед</code>"
+Списки, которые нужны часто, сохрани здесь. Потом хватит названия: <code>@{name} обед</code>, <code>@{name} 2 из обед</code> или <code>@{name} перемешай обед</code>"
         ),
         vec![
             vec![
                 button("➕ Создать список", "new"),
                 button("📋 Мои списки", "lists"),
             ],
-            vec![("🎲 Попробовать в чате".into(), Action::Share(""))],
+            vec![("🎲 Попробовать в чате".into(), Action::Share(String::new()))],
         ],
     )
 }
@@ -143,7 +147,13 @@ fn one_list(list: &List, name: &str, note: &str) -> Reply {
         items = rows.join("\n"),
     );
     let mut buttons = vec![
-        vec![("🎲 Выбрать в чате".into(), Action::Share(&list.name))],
+        vec![
+            ("🎲 Выбрать".into(), Action::Share(list.name.clone())),
+            (
+                "🔀 Перемешать".into(),
+                Action::Share(format!("перемешай {}", list.name)),
+            ),
+        ],
         vec![
             button("✏️ Изменить", format!("edit:{id}")),
             button("🗑 Удалить", format!("delete:{id}")),
@@ -163,7 +173,7 @@ fn one_list(list: &List, name: &str, note: &str) -> Reply {
 
 /// Пришли по кнопке над меню: `/start` с меткой Telegram отправляет сам.
 pub fn from_menu_button(text: &str) -> bool {
-    matches!(text, "/start new" | "/start lists")
+    matches!(text, "/start new" | "/start lists" | "/start help")
 }
 
 /// Ответ на сообщение в личке. `name` — имя бота.
@@ -292,6 +302,8 @@ mod tests {
         assert_eq!(data(&saved), ["edit:1", "delete:1", "knockout:1", "lists"]);
         let share = &saved.buttons.inline_keyboard[0][0].switch_inline_query;
         assert_eq!(share.as_deref(), Some("Обед"));
+        let share = &saved.buttons.inline_keyboard[0][1].switch_inline_query;
+        assert_eq!(share.as_deref(), Some("перемешай Обед"));
 
         let press = |store: &Store, data: &str| on_button(store, "bot", 1, data).unwrap();
         assert!(press(&store, "knockout:1").text.contains("Осталось 3 из 3"));
